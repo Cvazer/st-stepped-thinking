@@ -15,6 +15,12 @@ import {
 import { extension_settings, getContext, renderExtensionTemplateAsync } from '../../../../extensions.js';
 import { callGenericPopup, POPUP_TYPE } from '../../../../popup.js';
 import { loadDefaultModeDeclarations, modesIterator } from '../thinking/mode.js';
+import {
+    defaultOverrideSettings,
+    refreshPromptOverridePresets,
+    renderPromptOverrides,
+    updatePromptOverrideNotices,
+} from './prompt_override.js';
 
 const lastPopupVersion = '3';
 
@@ -24,6 +30,7 @@ export const defaultSettings = () => Object.assign({},
     defaultCommonSettings,
     defaultThinkingPromptSettings,
     defaultCharactersSettings,
+    defaultOverrideSettings(),
 );
 
 /**
@@ -189,6 +196,9 @@ function loadCommonSettings() {
     $('#stepthink_is_thinking_popups_enabled').prop('checked', settings.is_thinking_popups_enabled).trigger('input');
     $('#stepthink_is_thoughts_as_system').prop('checked', settings.is_thoughts_as_system).trigger('input');
     $('#stepthink_is_always_include_ongoing_thoughts').prop('checked', settings.is_always_include_ongoing_thoughts).trigger('input');
+    $('#stepthink_is_step_isolation_enabled').prop('checked', settings.is_step_isolation_enabled).trigger('input');
+
+    renderPromptOverrides(document.getElementById('stepthink_prompt_overrides'), settings);
 
     $(`#stepthink_sending_thoughts_role option[value="${settings.sending_thoughts_role}"]`).prop('selected', 'true');
     $('#stepthink_thoughts_prompts_order_prefix').val(settings.thoughts_prompts_order_prefix);
@@ -220,6 +230,7 @@ function registerCommonSettingListeners() {
     $('#stepthink_is_thinking_popups_enabled').on('input', onCheckboxInput('is_thinking_popups_enabled'));
     $('#stepthink_is_thoughts_as_system').on('input', onCheckboxInput('is_thoughts_as_system'));
     $('#stepthink_is_always_include_ongoing_thoughts').on('input', onCheckboxInput('is_always_include_ongoing_thoughts'));
+    $('#stepthink_is_step_isolation_enabled').on('input', onCheckboxInput('is_step_isolation_enabled'));
     $('#stepthink_regexp_to_sanitize').on('input', onTextareaInput('regexp_to_sanitize'));
     $('#stepthink_system_character_name_template').on('input', onTextareaInput('system_character_name_template'));
     $('#stepthink_thoughts_message_template').on('input', onTextareaInput('thoughts_message_template'));
@@ -247,6 +258,9 @@ function registerCommonSettingListeners() {
     $('#stepthink_thoughts_placeholder_end').on('input', onTextareaInput('thoughts_placeholder', 'end'));
 
     $('#stepthink_additional_settings_toggle').on('click', () => $('#stepthink_additional_settings').slideToggle(200, 'swing'));
+
+    eventSource.on(event_types.APP_READY, refreshPromptOverridePresets);
+    eventSource.on(event_types.MAIN_API_CHANGED, updatePromptOverrideNotices);
 
     $('#stepthink_restore_regexp_to_sanitize').on('click', () =>
         $('#stepthink_regexp_to_sanitize').val(defaultCommonSettings.regexp_to_sanitize).trigger('input'),
@@ -298,7 +312,7 @@ function onSwitchThinkingMode() {
  * @param {?object} settingBase
  * @return {(function(): void)}
  */
-function onCheckboxInput(settingName, settingBase = null) {
+export function onCheckboxInput(settingName, settingBase = null) {
     return function () {
         const value = Boolean($(this).prop('checked'));
 
@@ -329,15 +343,19 @@ function onIntegerTextareaInput(settingName) {
 }
 
 /**
- * @param {...string} settingNames
+ * An object to write into may be passed as the last argument; the settings root is used when it is omitted
+ *
+ * @param {...(string|?object)} settingNames
  * @return {(function(): void)}
  */
-function onTextareaInput(...settingNames) {
+export function onTextareaInput(...settingNames) {
+    const settingBase = typeof settingNames[settingNames.length - 1] === 'object' ? settingNames.pop() : null;
+
     return function () {
         const lastSettingId = settingNames.length - 1;
         const lastSetting = settingNames[lastSettingId];
 
-        let subSettings = settings;
+        let subSettings = settingBase ?? settings;
         for (let i = 0; i < lastSettingId; i++) {
             subSettings = subSettings[settingNames[i]];
         }
@@ -553,6 +571,8 @@ async function showCharacterSettingsPopup(characterAvatar) {
 function onCharacterSettingReady(shortName, setting) {
     return function () {
         ThinkingPromptList.create(setting.thinking_prompts, shortName).renderAll();
+
+        renderPromptOverrides(document.getElementById(`stepthink_prompt_overrides--${shortName}`), setting, `--${shortName}`);
 
         $(`#stepthink_is_thinking_enabled--${shortName}`).prop('checked', setting.is_thinking_enabled);
         $(`#stepthink_is_mind_reader--${shortName}`).prop('checked', setting.is_mind_reader);
@@ -966,6 +986,17 @@ class ThinkingPromptList {
     /**
      * @return {(function(): void)}
      */
+    onPromptItemOverridesToggle() {
+        return (event) => {
+            const id = Number(event.target.getAttribute('data-id'));
+
+            $(`#stepthink_prompt_overrides--${this.#promptSettings.owner}--${id}`).slideToggle(200, 'swing');
+        };
+    }
+
+    /**
+     * @return {(function(): void)}
+     */
     onPromptItemRemove() {
         return (event) => {
             const id = Number(event.target.getAttribute('data-id'));
@@ -1034,7 +1065,27 @@ class ThinkingPromptList {
 
         container.append(
             this.#renderNameRowContainer(id),
-            this.#renderPromptAreaRowContainer(id)
+            this.#renderPromptAreaRowContainer(id),
+            this.#renderOverridesRowContainer(id)
+        );
+
+        return container;
+    }
+
+    /**
+     * @param {number} id
+     * @return {HTMLDivElement}
+     */
+    #renderOverridesRowContainer(id) {
+        const container = document.createElement('div');
+        container.setAttribute('id', `stepthink_prompt_overrides--${this.#promptSettings.owner}--${id}`);
+        container.classList.add('flex-container', 'flexFlowColumn');
+        container.style.display = 'none';
+
+        renderPromptOverrides(
+            container,
+            this.#promptSettings.getSettingBy(id),
+            `--${this.#promptSettings.owner}--${id}`,
         );
 
         return container;
@@ -1093,11 +1144,17 @@ class ThinkingPromptList {
 
         nameContainer.append(label, name);
 
+        const overridesToggle = document.createElement('div');
+        overridesToggle.setAttribute('data-id', String(id));
+        overridesToggle.setAttribute('title', 'Set up prompt overrides for this step');
+        overridesToggle.classList.add('menu_button', 'menu_button_icon', 'fa-solid', 'fa-cog');
+        overridesToggle.addEventListener('click', this.onPromptItemOverridesToggle());
+
         const idLabel = document.createElement('span');
         idLabel.classList.add("widthFitContent");
         idLabel.innerText = 'ID: ' + String(id);
 
-        container.append(handle, nameContainer, idLabel);
+        container.append(handle, nameContainer, overridesToggle, idLabel);
         if (settings.mode !== 'embedded') {
             nameContainer.style.display = 'none';
         }

@@ -9,6 +9,7 @@ import {
 } from '../../../../../script.js';
 import { generationCaptured, releaseGeneration } from '../interconnection.js';
 import { settings } from '../settings/settings.js';
+import { clearMissingPresetWarnings, withThinkingStepOverrides } from '../settings/prompt_override.js';
 import { is_group_generating } from '../../../../group-chats.js';
 import { findMode, registerThinkingModeListeners } from './mode.js';
 import { registerPromptAdjustmentListeners } from './prompt_adjustment.js';
@@ -233,6 +234,7 @@ export async function runNewThoughtsGeneration(textarea, targetPromptIds = null)
         return;
     }
     isThinking = true;
+    clearMissingPresetWarnings();
 
     try {
         await sendUserMessage(textarea);
@@ -262,6 +264,7 @@ export async function runRefreshGeneratedThoughts(targetThought) {
         return;
     }
     isThinking = true;
+    clearMissingPresetWarnings();
 
     try {
         currentGenerationPlan = currentMode.createRefreshThoughtsGenerationPlan(targetThought);
@@ -425,7 +428,7 @@ async function generateThoughts() {
     const prompts = currentGenerationPlan.getThinkingPrompts();
     for (let i = 0; i < prompts.length; i++) {
         if (prompts[i].prompt) {
-            const generatedThought = await generateCharacterThought(prompts[i].prompt);
+            const generatedThought = await generateCharacterThought(prompts[i]);
             await putCharactersThoughts(generatedThought, prompts[i]);
 
             if (prompts[i + 1]?.prompt) {
@@ -442,20 +445,21 @@ async function generateThoughts() {
 }
 
 /**
- * @param {string} prompt
+ * @param {ThinkingPrompt} thinkingPrompt
  * @return {Promise<string>}
  */
-async function generateCharacterThought(prompt) {
+async function generateCharacterThought(thinkingPrompt) {
     const context = getContext();
+    const characterSettings = getCharacterSettings(currentGenerationPlan.getCharacterId());
 
     let result, isLengthAboveMinimum = true;
     do {
-        result = await context.generateQuietPrompt({
-            quietPrompt: prompt,
+        result = await withThinkingStepOverrides(thinkingPrompt, characterSettings, () => context.generateQuietPrompt({
+            quietPrompt: thinkingPrompt.prompt,
             skipWIAN: settings.is_wian_skipped,
             responseLength: settings.max_response_length,
             forceChId: currentGenerationPlan.getCharacterId(),
-        });
+        }));
 
         isLengthAboveMinimum = result.length >= settings.min_thought_length;
         if (!isLengthAboveMinimum) {

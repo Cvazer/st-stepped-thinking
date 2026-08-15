@@ -83,6 +83,24 @@
                 </label>
             </div>
 
+            <div class="flex-container marginTopBot5 stepthink_mode_embedded">
+                <label class="checkbox_label expander" for="stepthink_is_step_isolation_enabled"
+                       title="Whether the thoughts generated during the current round will be kept out of the prompts of the following thinking steps, making every step independent. Thoughts attached to the previous messages are not affected. This setting has no effect in the Separated mode">
+                    <input id="stepthink_is_step_isolation_enabled" type="checkbox"/>
+                    Isolate thinking steps from each other
+                </label>
+            </div>
+
+            <hr/>
+
+            <div class="flex-container justifySpaceBetween alignItemsCenter">
+                <span title="These prompts replace the system prompt and the post-history instructions in the thinking steps only. The story generation is not affected">
+                    Prompt overrides for thinking:
+                </span>
+            </div>
+
+            <div id="stepthink_prompt_overrides"></div>
+
             <hr class="stepthink_mode_embedded"/>
 
             <div class="flex-container justifySpaceBetween alignItemsCenter">

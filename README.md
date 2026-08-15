@@ -15,6 +15,9 @@ prompt generation. This increases the overall waiting time for a response in fav
 3. Regenerating specific generated thoughts when necessary.
 4. Removing extra symbols from thoughts using a customizable regular expression.
 5. Hiding thoughts behind a spoiler to create intrigue, if desired.
+6. Overriding the system prompt and the post-history instructions for thinking steps only, so that thinking can be
+   analytical while the regular generation stays in character.
+7. Isolating thinking steps from each other, so that every step of a round is generated independently.
 
 #### Character-Specific Settings
 1. Assigning custom prompt sets to specific characters.
@@ -65,6 +68,59 @@ There is an example of how the result may look like:
 ### Settings
 
 You can find the extension settings in the `Stepped Thinking` section of the SillyTavern `Extensions` menu.
+
+#### Prompt Overrides for Thinking
+
+By default, a thinking step is generated through the same prompt pipeline as a regular message, which means it inherits
+the system prompt and the post-history instructions you wrote for your roleplay. That is often the opposite of what a
+thinking step needs: the roleplay prompt asks for in-character prose, while a thinking step usually wants analytical,
+out-of-character output.
+
+The `Prompt overrides for thinking` block lets you replace either of them, **for thinking steps only**. The regular
+generation is never affected.
+
+The two chains are independent, so you can override just one of them:
+
+- `Override the system prompt` — replaces the system prompt at the top of thinking prompts.
+- `Override the post-history instructions` — replaces the instructions injected near the end of thinking prompts.
+
+Each override can take its text from one of two sources:
+
+- `Custom text` — the text you type into the field.
+- `Preset` — a reference to one of your system prompt presets, read live on every generation. Editing the preset in
+  SillyTavern immediately affects thinking, and if the referenced preset is renamed or deleted, a warning is shown and
+  the next level down is used instead.
+
+Leaving an override **enabled but empty** is meaningful: it suppresses that block entirely, so the thinking step is sent
+with no system prompt / no post-history instructions at all.
+
+Overrides can be configured at three levels. The most specific one wins, per chain:
+
+1. **Per step** — the gear icon on a thinking prompt row reveals the overrides for that step alone.
+2. **Per character** — in the character-specific settings popup.
+3. **Globally** — in the extension settings.
+
+If no level enables an override, nothing is changed and the behaviour is exactly as before.
+
+While an override is active, the system prompt or post-history instructions supplied by the character card are bypassed
+for that thinking step, even when `Prefer char. prompt` / `Prefer char. jailbreak` are enabled. Card prompts are written
+for chat generation, and thinking is a separate process. The regular generation keeps using them as usual.
+
+**Note:** overrides apply to Text Completion APIs only. On Chat Completion the prompt is assembled by the Prompt
+Manager and the system prompt setting is ignored by SillyTavern itself, so the overrides are skipped and the settings
+panel shows a notice saying so.
+
+#### Isolating Thinking Steps
+
+By default, each finished thinking step of the current round is included in the prompt of the following steps, so step 3
+sees the output of steps 1 and 2. The `Isolate thinking steps from each other` checkbox makes every step of a round
+independent instead, which keeps the steps from influencing one another and reduces the size of each step's prompt.
+
+Thoughts attached to previous messages are not affected — those are still controlled by
+`Number of last thoughts included in prompt`. The regular generation still receives all of the thoughts produced during
+the round.
+
+This setting has no effect in the deprecated `Separated` mode, where thoughts are ordinary chat messages.
 
 #### Character-Specific Settings
 

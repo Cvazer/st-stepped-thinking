@@ -21,6 +21,7 @@ import {
 } from './engine.js';
 import { getContext } from '../../../../extensions.js';
 import { settings, thoughtPrefixInjectionModes } from '../settings/settings.js';
+import { isStepIsolationActive } from '../settings/prompt_override.js';
 import { hideChatMessageRange } from '../../../../chats.js';
 import { getMessageTimeStamp } from '../../../../RossAscends-mods.js';
 import { extensionName } from '../index.js';
@@ -1090,7 +1091,7 @@ export class EmbeddedThoughtsGenerationPlan {
         }
 
         const thoughtGeneration = this._storage.getThoughtsGeneration();
-        if (thoughtGeneration) {
+        if (thoughtGeneration && !isStepIsolationActive()) {
             await this._promptInjector.injectGenerating(thoughtGeneration, currentCharacterName, this._getMaxThoughtItemId());
         }
     }
